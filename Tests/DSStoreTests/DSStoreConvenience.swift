@@ -80,10 +80,16 @@ struct DSStoreConvenienceTests {
 	}
 
 	@Test("Set color background")
-	func setColorBackground() {
+	func setColorBackground() throws {
 		var store = DSStore()
 
 		store.setBackground(.color(red: 65_535, green: 32_768, blue: 0))
+
+		let settings = try #require(store.iconViewSettings())
+		#expect(settings.backgroundType == 1)
+		#expect(settings.backgroundColorRed == 1)
+		#expect(settings.backgroundColorGreen == Double(32_768) / Double(UInt16.max))
+		#expect(settings.backgroundColorBlue == 0)
 
 		let record = store.record(for: ".", type: .background)
 		#expect(record != nil)
@@ -262,6 +268,10 @@ struct DSStoreConvenienceTests {
 		let aliasData = Data([0x01, 0x02, 0x03, 0x04])
 
 		try store.setBackgroundPicture(aliasData: aliasData)
+
+		let settings = try #require(store.iconViewSettings())
+		#expect(settings.backgroundType == 2)
+		#expect(settings.backgroundImageAlias == aliasData)
 
 		if case .picture = store.background() {
 			// Expected

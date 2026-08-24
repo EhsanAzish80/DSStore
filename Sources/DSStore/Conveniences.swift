@@ -511,6 +511,11 @@ extension DSStore {
 		public var backgroundColorBlue: Double?
 
 		/**
+		Background picture Finder alias data.
+		*/
+		public var backgroundImageAlias: Data?
+
+		/**
 		Creates icon view settings.
 		*/
 		public init(
@@ -529,7 +534,8 @@ extension DSStore {
 			backgroundType: Int? = nil,
 			backgroundColorRed: Double? = nil,
 			backgroundColorGreen: Double? = nil,
-			backgroundColorBlue: Double? = nil
+			backgroundColorBlue: Double? = nil,
+			backgroundImageAlias: Data? = nil
 		) {
 			self.showIconPreview = showIconPreview
 			self.showItemInfo = showItemInfo
@@ -547,6 +553,7 @@ extension DSStore {
 			self.backgroundColorRed = backgroundColorRed
 			self.backgroundColorGreen = backgroundColorGreen
 			self.backgroundColorBlue = backgroundColorBlue
+			self.backgroundImageAlias = backgroundImageAlias
 		}
 
 		/**
@@ -573,6 +580,11 @@ extension DSStore {
 			self.backgroundColorRed = dictionary["backgroundColorRed"]?.doubleValue
 			self.backgroundColorGreen = dictionary["backgroundColorGreen"]?.doubleValue
 			self.backgroundColorBlue = dictionary["backgroundColorBlue"]?.doubleValue
+			if case .data(let backgroundImageAlias) = dictionary["backgroundImageAlias"] {
+				self.backgroundImageAlias = backgroundImageAlias
+			} else {
+				self.backgroundImageAlias = nil
+			}
 		}
 
 		/**
@@ -643,6 +655,10 @@ extension DSStore {
 
 			if let backgroundColorBlue {
 				dictionary["backgroundColorBlue"] = .double(backgroundColorBlue)
+			}
+
+			if let backgroundImageAlias {
+				dictionary["backgroundImageAlias"] = .data(backgroundImageAlias)
 			}
 
 			return .dictionary(dictionary)
@@ -1002,12 +1018,36 @@ extension DSStore {
 	*/
 	public mutating func setBackground(_ type: BackgroundType) {
 		var blobData = Data()
+		var settings = iconViewSettings() ?? IconViewSettings(
+			showIconPreview: true,
+			showItemInfo: false,
+			labelOnBottom: true,
+			scrollPositionX: 0,
+			scrollPositionY: 0,
+			gridOffsetX: 0,
+			gridOffsetY: 0,
+			textSize: 12,
+			iconSize: 128,
+			gridSpacing: 100,
+			viewOptionsVersion: 1,
+			arrangeBy: "none"
+		)
 
 		switch type {
 		case .default:
+			settings.backgroundType = nil
+			settings.backgroundColorRed = nil
+			settings.backgroundColorGreen = nil
+			settings.backgroundColorBlue = nil
+			settings.backgroundImageAlias = nil
 			blobData.append(contentsOf: Array("DefB".utf8))
 			blobData.append(contentsOf: [UInt8](repeating: 0, count: 8))
 		case .color(let red, let green, let blue):
+			settings.backgroundType = 1
+			settings.backgroundColorRed = Double(red) / Double(UInt16.max)
+			settings.backgroundColorGreen = Double(green) / Double(UInt16.max)
+			settings.backgroundColorBlue = Double(blue) / Double(UInt16.max)
+			settings.backgroundImageAlias = nil
 			blobData.append(contentsOf: Array("ClrB".utf8))
 			var redBigEndian = red.bigEndian
 			var greenBigEndian = green.bigEndian
@@ -1025,6 +1065,7 @@ extension DSStore {
 
 		let record = Record(filename: ".", type: .background, value: .data(blobData))
 		add(record)
+		setIconViewSettings(settings)
 	}
 
 	// MARK: - Window Settings Helpers
@@ -1093,13 +1134,43 @@ extension DSStore {
 	Read the background settings for the folder.
 	*/
 	public func background() -> BackgroundType? {
-		record(for: ".", type: .background)?.backgroundType
+		if let settings = iconViewSettings() {
+			switch settings.backgroundType {
+			case 1:
+				guard
+					let red = settings.backgroundColorRed,
+					let green = settings.backgroundColorGreen,
+					let blue = settings.backgroundColorBlue,
+					(0...1).contains(red),
+					(0...1).contains(green),
+					(0...1).contains(blue)
+				else {
+					return nil
+				}
+
+				return .color(
+					red: UInt16((red * Double(UInt16.max)).rounded()),
+					green: UInt16((green * Double(UInt16.max)).rounded()),
+					blue: UInt16((blue * Double(UInt16.max)).rounded())
+				)
+			case 2:
+				return .picture
+			default:
+				break
+			}
+		}
+
+		return record(for: ".", type: .background)?.backgroundType
 	}
 
 	/**
 	Read the background picture alias data if present.
 	*/
 	public func backgroundPictureAliasData() -> Data? {
+		if let backgroundImageAlias = iconViewSettings()?.backgroundImageAlias {
+			return backgroundImageAlias
+		}
+
 		guard
 			let record = record(for: ".", type: .backgroundPicture),
 			case .data(let data) = record.value
@@ -1127,6 +1198,24 @@ extension DSStore {
 
 		add(Record(filename: ".", type: .background, value: .data(blobData)))
 		add(Record(filename: ".", type: .backgroundPicture, value: .data(aliasData)))
+
+		var settings = iconViewSettings() ?? IconViewSettings(
+			showIconPreview: true,
+			showItemInfo: false,
+			labelOnBottom: true,
+			scrollPositionX: 0,
+			scrollPositionY: 0,
+			gridOffsetX: 0,
+			gridOffsetY: 0,
+			textSize: 12,
+			iconSize: 128,
+			gridSpacing: 100,
+			viewOptionsVersion: 1,
+			arrangeBy: "none"
+		)
+		settings.backgroundType = 2
+		settings.backgroundImageAlias = aliasData
+		setIconViewSettings(settings)
 	}
 
 	/**
